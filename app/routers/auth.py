@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ from app.services.email_service import send_code_email
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 COOKIE_NAME = "refresh_token"
-COOKIE_PATH = "/auth"  
+COOKIE_PATH = "/auth"  # the browser sends this cookie ONLY to /auth/... routes
 
 
 def _is_mobile(request: Request) -> bool:
@@ -34,13 +34,13 @@ def _is_mobile(request: Request) -> bool:
 
 
 def _set_refresh_cookie(response: Response, token: str, lifetime: timedelta) -> None:
-    persistent = lifetime > timedelta(days=1) 
+    persistent = lifetime > timedelta(days=1)  # short sessions ("public computer") die with the browser
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
         max_age=int(lifetime.total_seconds()) if persistent else None,
-        httponly=True,                      
-        secure=settings.is_production,     
+        httponly=True,                      # JavaScript can never read it
+        secure=settings.is_production,      # HTTPS only in production
         samesite=settings.cookie_samesite,
         path=COOKIE_PATH,
     )
@@ -51,7 +51,7 @@ def _token_response(
 ) -> TokenOut:
     body_refresh = None
     if _is_mobile(request):
-        body_refresh = refresh 
+        body_refresh = refresh  # a phone has no cookie jar: it keeps the token in secure storage
     else:
         _set_refresh_cookie(response, refresh, lifetime)
     return TokenOut(
@@ -64,10 +64,15 @@ def _token_response(
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit(settings.register_rate_limit)
-def register(request: Request, data: RegisterIn, db: Session = Depends(get_db)):
+def register(
+    request: Request,
+    data: RegisterIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     user = auth_service.register_user(db, data)
     code = auth_service.create_code(db, user, "email_verification")
-    send_code_email(user.email, "email_verification", code, user.preferred_language)
+    background_tasks.add_task(send_code_email, user.email, "email_verification", code, user.preferred_language)
     return user
 
 
@@ -134,22 +139,31 @@ def verify_email(
 @limiter.limit(settings.code_rate_limit)
 def resend_verification(
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     if user.email_verified_at is None:
         code = auth_service.create_code(db, user, "email_verification")
-        send_code_email(user.email, "email_verification", code, user.preferred_language)
+        background_tasks.add_task(
+            send_code_email, user.email, "email_verification", code, user.preferred_language
+        )
     return MessageOut(message="If your email is not verified yet, a new code has been sent")
 
 
 @router.post("/forgot-password", response_model=MessageOut)
 @limiter.limit(settings.code_rate_limit)
-def forgot_password(request: Request, data: ForgotPasswordIn, db: Session = Depends(get_db)):
+def forgot_password(
+    request: Request,
+    data: ForgotPasswordIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     user = db.scalar(select(User).where(User.email == data.email))
     if user is not None and user.is_active:
         code = auth_service.create_code(db, user, "password_reset")
-        send_code_email(user.email, "password_reset", code, user.preferred_language)
+        background_tasks.add_task(send_code_email, user.email, "password_reset", code, user.preferred_language)
+    # SAME answer whether the email exists or not
     return MessageOut(message="If this email is registered, a reset code has been sent")
 
 
