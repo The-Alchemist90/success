@@ -3,9 +3,10 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 from app.core.security import MAX_PASSWORD_BYTES
+from app.services.media_service import avatar_url
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -163,6 +164,12 @@ class UserOut(BaseModel):
     show_on_leaderboard: bool
     email_verified: bool
     created_at: datetime
+    
+    @computed_field
+    @property
+    def profile_pic_url(self) -> str | None:
+        """Ready-to-use picture address (256x256, face-centred), or None."""
+        return avatar_url(self.profile_pic_cloudinary_id)
 
 
 class TokenOut(BaseModel):
@@ -175,3 +182,15 @@ class TokenOut(BaseModel):
 
 class MessageOut(BaseModel):
     message: str
+
+
+
+class AvatarSignatureOut(BaseModel):
+    upload_url: str
+    fields: dict[str, str]
+
+
+class AvatarSaveIn(BaseModel):
+    public_id: str = Field(min_length=1, max_length=200)
+    version: int = Field(gt=0)
+    signature: str = Field(min_length=10, max_length=200)

@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.core.limiter import limiter
-from app.routers import auth, users
+from app.routers import activity, auth, courses, learning, lessons, modules, posts, users
 
 app = FastAPI(
     title=settings.app_name,
@@ -29,6 +29,12 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(courses.router)
+app.include_router(modules.router)
+app.include_router(lessons.router)
+app.include_router(learning.router)
+app.include_router(posts.router)
+app.include_router(activity.router)
 
 
 @app.get("/health", tags=["System"])
