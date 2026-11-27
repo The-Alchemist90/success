@@ -6,16 +6,16 @@ from email.utils import formataddr, parseaddr
 
 from app.core.config import settings
 
-logger = logging.getLogger("success.email")
+logger = logging.getLogger("Orbit.email")
 
 _SUBJECTS = {
     "email_verification": {
-        "fr": "Success : votre code de vérification",
-        "en": "Success: your verification code",
+        "fr": "Orbit : votre code de vérification",
+        "en": "Orbit: your verification code",
     },
     "password_reset": {
-        "fr": "Success : réinitialisation du mot de passe",
-        "en": "Success: password reset",
+        "fr": "Orbit : réinitialisation du mot de passe",
+        "en": "Orbit: password reset",
     },
 }
 _INTRO = {
@@ -44,15 +44,15 @@ def _build_message(to: str, purpose: str, code: str, lang: str) -> EmailMessage:
     msg = EmailMessage()
     msg["Subject"] = _SUBJECTS[purpose][lang]
     name, address = parseaddr(settings.email_from)
-    msg["From"] = formataddr((name or "Success", address))
+    msg["From"] = formataddr((name or "Orbit", address))
     msg["To"] = to
 
-    msg.set_content(f"{intro}\n\n    {code}\n\n{footer}\n\n- Success")
+    msg.set_content(f"{intro}\n\n    {code}\n\n{footer}\n\n- Orbit")
     msg.add_alternative(
         f"""\
 <html><body style="margin:0;padding:24px;background:#f4f6f5;font-family:Arial,Helvetica,sans-serif;">
   <div style="max-width:480px;margin:auto;background:#ffffff;border-radius:8px;padding:32px;">
-    <h2 style="margin:0 0 16px;color:#0D5C3A;">Success</h2>
+    <h2 style="margin:0 0 16px;color:#0D5C3A;">Orbit</h2>
     <p style="color:#222;font-size:15px;">{intro}</p>
     <p style="text-align:center;margin:28px 0;">
       <span style="display:inline-block;font-size:32px;letter-spacing:8px;font-weight:bold;

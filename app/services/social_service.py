@@ -19,7 +19,7 @@ from app.models.social import PostAttachment
 from app.schemas.social import PostCreate
 from app.services.media_service import sign_params, verify_upload_response
 
-logger = logging.getLogger("success.social")
+logger = logging.getLogger("Orbit.social")
 
 NOT_FOUND_POST = HTTPException(status.HTTP_404_NOT_FOUND, "Post not found")
 NOT_FOUND_COMMENT = HTTPException(status.HTTP_404_NOT_FOUND, "Comment not found")

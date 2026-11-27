@@ -8,7 +8,7 @@ import uuid
 
 from app.core.config import settings
 
-logger = logging.getLogger("success.media")
+logger = logging.getLogger("Orbit.media")
 
 ALLOWED_FORMATS = "jpg,png,webp"
 AVATAR_TRANSFORM = "c_fill,g_face,w_256,h_256,f_auto,q_auto"  # face-aware square crop, light format

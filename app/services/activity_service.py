@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Comment, Like, Notification, Post, User
 
-logger = logging.getLogger("success.activity")
+logger = logging.getLogger("Orbit.activity")
 
 
 def _snippet(text: str | None, size: int = 90) -> str | None:

@@ -11,7 +11,7 @@ from app.models import Notification, User, UserBlock
 from app.models.network import FriendRequest, Friendship, Message
 from app.services.social_service import decode_cursor, encode_cursor
 
-logger = logging.getLogger("success.network")
+logger = logging.getLogger("Orbit.network")
 
 NOT_FOUND_USER = HTTPException(status.HTTP_404_NOT_FOUND, "Student not found")
 NOT_FOUND_REQUEST = HTTPException(status.HTTP_404_NOT_FOUND, "Request not found")
