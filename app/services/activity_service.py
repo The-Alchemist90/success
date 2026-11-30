@@ -72,6 +72,26 @@ def notify_like(db: Session, actor: User, post: Post) -> None:
         db.rollback()
         logger.exception("Could not create the like notification")
 
+def notify_mentorship(
+    db: Session,
+    kind: str,
+    to_user_id: uuid.UUID,
+    actor: User,
+    mentorship_id: uuid.UUID,
+    course_code: str | None,
+    event: str | None = None,
+) -> None:
+    """kind: mentorship_request | mentorship_accepted | mentorship_rejected | system (mentorship ended)."""
+    try:
+        data = {"actor_id": str(actor.id), "mentorship_id": str(mentorship_id), "snippet": _snippet(course_code)}
+        if event:
+            data["event"] = event
+        db.add(Notification(user_id=to_user_id, type=kind, data=data))
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not create the mentorship notification")
+
 
 # ======================================================== reading / updating
 def list_notifications(db: Session, me: User, limit: int) -> dict:
@@ -90,6 +110,7 @@ def list_notifications(db: Session, me: User, limit: int) -> dict:
     for r in rows:
         actor_id = r.data.get("actor_id")
         post_id = r.data.get("post_id")
+        mentorship_id = r.data.get("mentorship_id")
         items.append(
             {
                 "id": r.id,
@@ -97,6 +118,8 @@ def list_notifications(db: Session, me: User, limit: int) -> dict:
                 "created_at": r.created_at,
                 "is_read": r.is_read,
                 "post_id": uuid.UUID(post_id) if post_id else None,
+                "mentorship_id": uuid.UUID(mentorship_id) if mentorship_id else None,
+                "event": r.data.get("event"),
                 "category": r.data.get("category"),
                 "snippet": r.data.get("snippet"),
                 "actor": actors.get(uuid.UUID(actor_id)) if actor_id else None,

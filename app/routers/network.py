@@ -19,6 +19,7 @@ from app.schemas.network import (
     PersonOut,
     RequestOut,
     RequestResult,
+    SeenOut,
     SummaryOut,
     UserIdIn,
 )
@@ -145,3 +146,7 @@ def send_message(request: Request, user_id: uuid.UUID, data: MessageIn, user: Us
 def read_thread(user_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     svc.mark_read(db, user, user_id)
     return Response(status_code=NO_CONTENT)
+
+@chat.get("/{user_id}/seen", response_model=SeenOut)
+def read_seen(user_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return svc.seen_until(db, user, user_id)

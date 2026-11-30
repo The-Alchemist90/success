@@ -160,17 +160,16 @@ def find_people(db: Session, me: User, q: str | None, limit: int, offset: int) -
             )
         )
         order = (User.first_name, User.last_name)
-    else:  # suggestions: people of my university, my faculty first, not already connected
+    else:  # suggestions: EVERYONE I am not connected with yet. Same university and faculty come first.
         pending_out = select(FriendRequest.receiver_id).where(FriendRequest.sender_id == me.id, FriendRequest.status == "pending")
         pending_in = select(FriendRequest.sender_id).where(FriendRequest.receiver_id == me.id, FriendRequest.status == "pending")
         conditions += [~User.id.in_(_friend_ids(me.id)), ~User.id.in_(pending_out), ~User.id.in_(pending_in)]
+        rank = []
         if me.university:
-            conditions.append(func.lower(User.university) == me.university.lower())
-        if me.faculty:  # people of my own faculty first (the faculty is optional at sign-up)
-            same_faculty = case((func.lower(User.faculty) == me.faculty.lower(), 0), else_=1)
-            order = (same_faculty, User.created_at.desc())
-        else:
-            order = (User.created_at.desc(),)
+            rank.append(case((func.lower(User.university) == me.university.lower(), 0), else_=1))
+        if me.faculty:
+            rank.append(case((func.lower(User.faculty) == me.faculty.lower(), 0), else_=1))
+        order = (*rank, User.created_at.desc(), User.id)
     users = db.scalars(select(User).where(*conditions).order_by(*order).limit(limit).offset(offset)).all()
     relations = _relations(db, me.id, [u.id for u in users])
     return [{"user": u, "relation": relations[u.id][0], "request_id": relations[u.id][1]} for u in users]
@@ -359,6 +358,16 @@ def mark_read(db: Session, me: User, other_id: uuid.UUID) -> None:
         .values(read_at=func.now())
     )
     db.commit()
+
+def seen_until(db: Session, me: User, other_id: uuid.UUID) -> dict:
+    """The date of my newest message that the other person has opened (None = nothing seen yet)."""
+    _require_friends(db, me, other_id)
+    latest = db.scalar(
+        select(func.max(Message.sent_at)).where(
+            Message.sender_id == me.id, Message.receiver_id == other_id, Message.read_at.is_not(None)
+        )
+    )
+    return {"seen_until": latest}
 
 
 def conversations(db: Session, me: User) -> list[dict]:

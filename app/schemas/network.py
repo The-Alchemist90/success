@@ -94,3 +94,6 @@ class SummaryOut(BaseModel):
     friends: int
     incoming_requests: int
     unread_messages: int
+
+class SeenOut(BaseModel):
+    seen_until: datetime | None  # the newest of MY messages that the other person has opened

@@ -173,29 +173,23 @@ def _verified_score(enrollment) -> float | None:
     return None
 
 
-def _my_course_ids(db: Session, me: User, course_id: uuid.UUID | None) -> list[uuid.UUID]:
-    mine = list(
+def _my_course_ids(db: Session, me: User) -> list[uuid.UUID]:
+    return list(
         db.scalars(
             select(Enrollment.course_id).where(Enrollment.student_id == me.id, Enrollment.status.in_(READER_STATES))
         )
     )
-    if course_id is not None:
-        if course_id not in mine:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Enroll in this course first")
-        return [course_id]
-    return mine
 
 
-def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset: int) -> dict:
+def discover(db: Session, me: User, *, course_id, q, campus, askable: bool, limit: int, offset: int) -> dict:
+    """EVERY available mentor, like a friend list. Each course says whether I can ask for it now and, if not, why."""
     page = {"items": [], "total": 0, "limit": limit, "offset": offset}
-    course_ids = _my_course_ids(db, me, course_id)
-    if not course_ids or not me.academic_level:
-        return page
+    my_courses = _my_course_ids(db, me)
+    my_set = set(my_courses)
+    my_level = me.academic_level or 0
 
-    # mentors who declared one of these courses AND are still enrolled in it themselves
-    qualifying = (
-        select(MentorCourse.mentor_id)
-        .join(
+    def still_follows(stmt):  # a mentor must still follow the course he declared
+        return stmt.join(
             Enrollment,
             and_(
                 Enrollment.student_id == MentorCourse.mentor_id,
@@ -203,7 +197,14 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
                 Enrollment.status.in_(READER_STATES),
             ),
         )
-        .where(MentorCourse.course_id.in_(course_ids))
+
+    qualifying = still_follows(select(MentorCourse.mentor_id))
+    if course_id is not None:
+        qualifying = qualifying.where(MentorCourse.course_id == course_id)
+    # "I can ask him": a higher level AND one of the courses I follow
+    can_ask = and_(
+        User.academic_level > my_level,
+        User.id.in_(still_follows(select(MentorCourse.mentor_id)).where(MentorCourse.course_id.in_(my_courses))),
     )
     blocked = (
         select(UserBlock.blocker_id)
@@ -219,10 +220,11 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
         User.id.in_(qualifying),
         User.id != me.id,
         User.is_active.is_(True),
-        User.academic_level > me.academic_level,  # the database demands a strictly higher level
         MentorProfile.is_available.is_(True),
         ~blocked,
     ]
+    if askable:
+        conditions.append(can_ask)
     if q:
         pattern = _like(q)
         conditions.append(
@@ -259,13 +261,14 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
     )
     active_n = func.coalesce(active.c.n, 0)
     is_full = case((and_(MentorProfile.max_mentees.is_not(None), active_n >= MentorProfile.max_mentees), 1), else_=0)
+    ask_rank = case((can_ask, 0), else_=1)  # the mentors I can ask come first
     rows = db.execute(
         select(User, MentorProfile, active_n, rated.c.avg, func.coalesce(rated.c.n, 0))
         .join(MentorProfile, MentorProfile.user_id == User.id)
         .outerjoin(active, active.c.mid == User.id)
         .outerjoin(rated, rated.c.mid == User.id)
         .where(*conditions)
-        .order_by(is_full, rated.c.avg.desc().nulls_last(), User.last_name, User.first_name, User.id)
+        .order_by(ask_rank, is_full, rated.c.avg.desc().nulls_last(), User.last_name, User.first_name, User.id)
         .limit(limit)
         .offset(offset)
     ).all()
@@ -273,6 +276,7 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
         return page
 
     mentor_ids = [row[0].id for row in rows]
+    mentor_levels = {row[0].id: row[0].academic_level or 0 for row in rows}
     option_rows = db.execute(
         select(MentorCourse.mentor_id, Course, Enrollment)
         .join(Course, Course.id == MentorCourse.course_id)
@@ -284,7 +288,7 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
                 Enrollment.status.in_(READER_STATES),
             ),
         )
-        .where(MentorCourse.mentor_id.in_(mentor_ids), MentorCourse.course_id.in_(course_ids))
+        .where(MentorCourse.mentor_id.in_(mentor_ids), Course.is_published.is_(True))
         .order_by(Course.code)
     ).all()
     mine = {
@@ -300,6 +304,12 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
     options: dict[uuid.UUID, list[dict]] = {}
     for mentor_id, course, enrollment in option_rows:
         request = mine.get((mentor_id, course.id))
+        reason = None
+        if request is None:
+            if mentor_levels[mentor_id] <= my_level:
+                reason = "level"
+            elif course.id not in my_set:
+                reason = "not_enrolled"
         options.setdefault(mentor_id, []).append(
             {
                 "course_id": course.id,
@@ -308,11 +318,15 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
                 "verified_score": _verified_score(enrollment),
                 "request_id": request.id if request else None,
                 "request_status": request.status if request else None,
+                "can_request": request is None and reason is None,
+                "blocked_reason": reason,
             }
         )
 
     for user, profile, active_count, avg, reviews in rows:
         cap = profile.max_mentees
+        full = cap is not None and active_count >= cap
+        courses = options.get(user.id, [])
         page["items"].append(
             {
                 "user": user,
@@ -322,10 +336,11 @@ def discover(db: Session, me: User, *, course_id, q, campus, limit: int, offset:
                 "max_mentees": cap,
                 "active_mentees": active_count,
                 "free_spots": None if cap is None else max(0, cap - active_count),
-                "is_full": cap is not None and active_count >= cap,
+                "is_full": full,
+                "can_request": (not full) and any(c["can_request"] for c in courses),
                 "rating": round(float(avg), 1) if avg is not None else None,
                 "reviews_count": reviews,
-                "courses": options.get(user.id, []),
+                "courses": courses,
             }
         )
     return page

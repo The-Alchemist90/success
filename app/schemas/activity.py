@@ -12,6 +12,8 @@ class NotificationOut(BaseModel):
     created_at: datetime
     is_read: bool
     post_id: uuid.UUID | None
+    mentorship_id: uuid.UUID | None = None
+    event: str | None = None
     category: str | None
     snippet: str | None
     actor: PublicUser | None

@@ -85,3 +85,44 @@ def delete_remote_avatar(user_id: uuid.UUID) -> None:
             logger.info("Cloudinary delete answered %s", response.status)
     except Exception:
         logger.exception("Could not delete the profile picture of %s from Cloudinary", user_id)
+
+# ------------------------------------------------------------ project files (raw)
+MAX_PROJECT_FILE_BYTES = 10 * 1024 * 1024  # 10 MB, the Cloudinary free-plan limit for raw files
+
+
+def project_prefix(user_id: uuid.UUID) -> str:
+    return f"projects/{user_id}/"
+
+
+def build_project_upload(user_id: uuid.UUID) -> dict:
+    """Permission to upload ONE project file. The server picks the place: the browser cannot change it."""
+    params = {
+        "public_id": f"{project_prefix(user_id)}{uuid.uuid4().hex}",
+        "timestamp": str(int(time.time())),
+    }
+    return {
+        "upload_url": f"https://api.cloudinary.com/v1_1/{settings.cloudinary_cloud_name}/raw/upload",
+        "fields": {**params, "api_key": settings.cloudinary_api_key, "signature": sign_params(params)},
+    }
+
+
+def project_file_url(public_id: str, version: int) -> str | None:
+    if not settings.cloudinary_cloud_name:
+        return None
+    return f"https://res.cloudinary.com/{settings.cloudinary_cloud_name}/raw/upload/v{version}/{public_id}"
+
+
+def delete_remote_project_file(public_id: str) -> None:
+    """Best effort, run in the background. Never raises."""
+    try:
+        params = {"invalidate": "true", "public_id": public_id, "timestamp": str(int(time.time()))}
+        form = {**params, "api_key": settings.cloudinary_api_key, "signature": sign_params(params)}
+        request = urllib.request.Request(
+            f"https://api.cloudinary.com/v1_1/{settings.cloudinary_cloud_name}/raw/destroy",
+            data=urllib.parse.urlencode(form).encode("utf-8"),
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            logger.info("Cloudinary delete answered %s", response.status)
+    except Exception:
+        logger.exception("Could not delete %s from Cloudinary", public_id)
