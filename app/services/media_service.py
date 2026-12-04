@@ -126,3 +126,25 @@ def delete_remote_project_file(public_id: str) -> None:
             logger.info("Cloudinary delete answered %s", response.status)
     except Exception:
         logger.exception("Could not delete %s from Cloudinary", public_id)
+
+   # ----------------------------------------------------- circle resources (raw files)
+def resource_prefix(community_id: uuid.UUID) -> str:
+    return f"resources/{community_id}/"
+
+
+def build_resource_upload(community_id: uuid.UUID, extension: str) -> dict:
+    """Permission to upload ONE file. The server picks the place; the extension is kept so downloads have a proper name."""
+    params = {
+        "public_id": f"{resource_prefix(community_id)}{uuid.uuid4().hex}.{extension}",
+        "timestamp": str(int(time.time())),
+    }
+    return {
+        "upload_url": f"https://api.cloudinary.com/v1_1/{settings.cloudinary_cloud_name}/raw/upload",
+        "fields": {**params, "api_key": settings.cloudinary_api_key, "signature": sign_params(params)},
+    }
+
+
+def resource_file_url(public_id: str | None) -> str | None:
+    if not public_id or not settings.cloudinary_cloud_name:
+        return None
+    return f"https://res.cloudinary.com/{settings.cloudinary_cloud_name}/raw/upload/{public_id}"     

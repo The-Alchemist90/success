@@ -2,7 +2,7 @@ import logging
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Comment, Like, Notification, Post, User
@@ -17,11 +17,20 @@ def _snippet(text: str | None, size: int = 90) -> str | None:
     return text if len(text) <= size else text[: size - 1].rstrip() + "…"
 
 
+
+def _allowed(db: Session, user_id: uuid.UUID, group: str) -> bool:
+    """False when the student turned this kind of notification off in the settings."""
+    prefs = db.scalar(select(User.settings_json).where(User.id == user_id)) or {}
+    return prefs.get("notifications", {}).get(group, True) is not False    
+
+
 # ===================================================== creating notifications
 # These NEVER break the real action (comment, like): a failure is only logged.
 def notify_comment(db: Session, actor: User, post: Post, comment: Comment) -> None:
     if post.author_id == actor.id:
         return
+        if not _allowed(db, post.author_id, "social"):
+         return
     try:
         db.add(
             Notification(
@@ -43,6 +52,8 @@ def notify_comment(db: Session, actor: User, post: Post, comment: Comment) -> No
 
 def notify_like(db: Session, actor: User, post: Post) -> None:
     if post.author_id == actor.id:
+        return
+    if not _allowed(db, post.author_id, "social"):
         return
     try:
         already = db.scalar(
@@ -82,6 +93,9 @@ def notify_mentorship(
     event: str | None = None,
 ) -> None:
     """kind: mentorship_request | mentorship_accepted | mentorship_rejected | system (mentorship ended)."""
+    if not _allowed(db, to_user_id, "mentoring"):
+           return
+    
     try:
         data = {"actor_id": str(actor.id), "mentorship_id": str(mentorship_id), "snippet": _snippet(course_code)}
         if event:
@@ -92,14 +106,52 @@ def notify_mentorship(
         db.rollback()
         logger.exception("Could not create the mentorship notification")
 
+def notify_community(
+    db: Session, kind: str, to_user_id: uuid.UUID, actor: User, community_id: uuid.UUID, name: str | None
+) -> None:
+    """kind: community_join_request | community_approved | community_invite."""
+    if not _allowed(db, to_user_id, "circles"):
+        return
+
+    try:
+        db.add(
+            Notification(
+                user_id=to_user_id,
+                type=kind,
+                data={"actor_id": str(actor.id), "community_id": str(community_id), "snippet": _snippet(name)},
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Could not create the circle notification")
+
 
 # ======================================================== reading / updating
-def list_notifications(db: Session, me: User, limit: int) -> dict:
+GROUPS = {
+    "social": ("post_like", "post_comment", "friend_request", "friend_accepted"),
+    "mentoring": ("mentorship_request", "mentorship_accepted", "mentorship_rejected", "assignment", "project_reviewed"),
+    "circles": ("community_invite", "community_join_request", "community_approved"),
+}
+
+
+def list_notifications(
+    db: Session, me: User, limit: int, offset: int = 0, unread_only: bool = False, group: str | None = None
+) -> dict:
+    conditions = [Notification.user_id == me.id]
+    if unread_only:
+        conditions.append(Notification.is_read.is_(False))
+    if group in GROUPS:
+        conditions.append(Notification.type.in_(GROUPS[group]))
+    elif group == "other":
+        conditions.append(~Notification.type.in_([name for names in GROUPS.values() for name in names]))
+    total = db.scalar(select(func.count()).select_from(Notification).where(*conditions)) or 0
     rows = db.scalars(
         select(Notification)
-        .where(Notification.user_id == me.id)
+        .where(*conditions)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
+        .offset(offset)
     ).all()
     actor_ids = {uuid.UUID(r.data["actor_id"]) for r in rows if r.data.get("actor_id")}
     actors = {u.id: u for u in db.scalars(select(User).where(User.id.in_(actor_ids)))} if actor_ids else {}
@@ -111,6 +163,7 @@ def list_notifications(db: Session, me: User, limit: int) -> dict:
         actor_id = r.data.get("actor_id")
         post_id = r.data.get("post_id")
         mentorship_id = r.data.get("mentorship_id")
+        community_id = r.data.get("community_id")
         items.append(
             {
                 "id": r.id,
@@ -119,13 +172,27 @@ def list_notifications(db: Session, me: User, limit: int) -> dict:
                 "is_read": r.is_read,
                 "post_id": uuid.UUID(post_id) if post_id else None,
                 "mentorship_id": uuid.UUID(mentorship_id) if mentorship_id else None,
+                "community_id": uuid.UUID(community_id) if community_id else None,
                 "event": r.data.get("event"),
                 "category": r.data.get("category"),
                 "snippet": r.data.get("snippet"),
                 "actor": actors.get(uuid.UUID(actor_id)) if actor_id else None,
             }
         )
-    return {"items": items, "unread_count": unread or 0}
+    return {"items": items, "unread_count": unread or 0, "total": total}
+
+
+def delete_notification(db: Session, me: User, notification_id: uuid.UUID) -> None:
+    result = db.execute(delete(Notification).where(Notification.id == notification_id, Notification.user_id == me.id))
+    if result.rowcount == 0:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+    db.commit()
+
+
+def clear_read(db: Session, me: User) -> None:
+    """Removes the notifications I already read."""
+    db.execute(delete(Notification).where(Notification.user_id == me.id, Notification.is_read.is_(True)))
+    db.commit()
 
 
 def mark_read(db: Session, me: User, notification_id: uuid.UUID) -> None:

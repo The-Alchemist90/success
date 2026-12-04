@@ -15,3 +15,6 @@ from app.models.notification import Notification  # noqa: F401
 from app.models.social import Comment, Like, Post, PostAttachment, Report, UserBlock  # noqa: F401
 from app.models.user import User  # noqa: F401
 from app.models.project import CourseProject, ModuleProject, ProjectSubmission  # noqa: F401
+from app.models.community import Community, CommunityCourse, CommunityMember, CommunityMessage  # noqa: F401
+from app.models.resource import Resource, SavedResource  # noqa: F401
+from app.models.file_open import FileOpen  # noqa: F401

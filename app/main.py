@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.core.limiter import limiter
-from app.routers import activity, auth, courses, learning, lessons, mentors, mentorships, modules, network, posts, projects, users, workspace
+from app.routers import activity, auth, courses, learning, lessons, mentors, mentorships, modules, network, posts, projects, users, workspace, communities, resources, library, files
 
 app = FastAPI(
     title=settings.app_name,
@@ -41,6 +41,10 @@ app.include_router(mentors.router)
 app.include_router(mentorships.router)
 app.include_router(workspace.router)
 app.include_router(projects.router)
+app.include_router(communities.router)
+app.include_router(resources.router)
+app.include_router(library.router)
+app.include_router(files.router)
 
 
 @app.get("/health", tags=["System"])

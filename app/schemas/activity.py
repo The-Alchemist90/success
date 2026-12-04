@@ -13,6 +13,7 @@ class NotificationOut(BaseModel):
     is_read: bool
     post_id: uuid.UUID | None
     mentorship_id: uuid.UUID | None = None
+    community_id: uuid.UUID | None = None
     event: str | None = None
     category: str | None
     snippet: str | None
@@ -22,6 +23,7 @@ class NotificationOut(BaseModel):
 class NotificationList(BaseModel):
     items: list[NotificationOut]
     unread_count: int
+    total: int = 0
 
 
 class MyStats(BaseModel):

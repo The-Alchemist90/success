@@ -164,6 +164,8 @@ class UserOut(BaseModel):
     show_on_leaderboard: bool
     email_verified: bool
     created_at: datetime
+    birthdate: date | None = None
+    settings: dict = Field(default_factory=dict, validation_alias="settings_json")
     
     @computed_field
     @property
@@ -194,3 +196,54 @@ class AvatarSaveIn(BaseModel):
     public_id: str = Field(min_length=1, max_length=200)
     version: int = Field(gt=0)
     signature: str = Field(min_length=10, max_length=200)
+
+class NotificationPrefs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    social: bool | None = None
+    mentoring: bool | None = None
+    circles: bool | None = None
+
+
+class ProfileUpdate(BaseModel):
+    """Only the fields you send are changed. Send null to clear an optional field."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = Field(default=None, min_length=1, max_length=100)
+    last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    bio: str | None = Field(default=None, max_length=500)
+    phone: str | None = None
+    university: str | None = Field(default=None, min_length=2, max_length=150)
+    faculty: str | None = Field(default=None, max_length=150)
+    department: str | None = Field(default=None, max_length=100)
+    specialty: str | None = Field(default=None, max_length=150)
+    academic_level: int | None = Field(default=None, ge=1, le=8)
+    birthdate: date | None = None
+    preferred_language: Literal["fr", "en"] | None = None
+    show_on_leaderboard: bool | None = None
+    notifications: NotificationPrefs | None = None
+
+    @field_validator("first_name", "last_name", "university", "faculty", "department", "specialty", "bio")
+    @classmethod
+    def _clean(cls, v):
+        return clean_text(v)
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v):
+        if v is None:
+            return None
+        v = re.sub(r"[\s\-.()]", "", v)
+        if not v:
+            return None
+        if not re.fullmatch(r"\+?\d{8,15}", v):
+            raise ValueError("Invalid phone number")
+        return v
+
+    @field_validator("birthdate")
+    @classmethod
+    def _birthdate(cls, v):
+        if v is not None and not (date(1940, 1, 1) <= v <= date.today()):
+            raise ValueError("Invalid birth date")
+        return v

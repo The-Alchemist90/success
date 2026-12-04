@@ -7,7 +7,7 @@ from app.core.limiter import limiter
 from app.deps import get_current_user
 from app.models import User
 from app.routers.auth import COOKIE_NAME, COOKIE_PATH
-from app.schemas.auth import AvatarSaveIn, AvatarSignatureOut, ChangePasswordIn, MessageOut, UserOut
+from app.schemas.auth import AvatarSaveIn, AvatarSignatureOut, ChangePasswordIn, MessageOut, ProfileUpdate, UserOut
 from app.services import auth_service, media_service
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -21,6 +21,10 @@ def _require_photo_service() -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)):
     return user
+
+@router.patch("/me", response_model=UserOut)
+def update_me(data: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return auth_service.update_profile(db, user, data.model_dump(exclude_unset=True))
 
 
 @router.post("/me/password", response_model=MessageOut)

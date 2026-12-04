@@ -307,3 +307,24 @@ def change_password(db: Session, user: User, current_password: str, new_password
     if not verify_password(current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
     _set_new_password(db, user, new_password)
+
+def update_profile(db: Session, user: User, changes: dict) -> User:
+    prefs = changes.pop("notifications", None)
+    for name in ("first_name", "last_name", "university", "academic_level", "preferred_language", "show_on_leaderboard"):
+        if name in changes and changes[name] is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"'{name}' cannot be empty")
+    for name, value in changes.items():
+        setattr(user, name, value)
+    if prefs:
+        settings_json = dict(user.settings_json or {})
+        notifications = dict(settings_json.get("notifications", {}))
+        notifications.update({key: value for key, value in prefs.items() if value is not None})
+        settings_json["notifications"] = notifications
+        user.settings_json = settings_json
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "This phone number is already in use")
+    db.refresh(user)
+    return user    
